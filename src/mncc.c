@@ -37,6 +37,9 @@
 
 extern void *tall_mncc_ctx;
 
+#define STR_ARRAY_MISSING_NULL_TERMINATOR(str_arr) \
+(strnlen((str_arr), sizeof(str_arr)) == sizeof(str_arr))
+
 static void close_connection(struct mncc_connection *conn);
 
 static void mncc_leg_release(struct mncc_call_leg *leg)
@@ -418,6 +421,11 @@ static void check_rtp_connect(struct mncc_connection *conn, const char *buf, int
 		return;
 	}
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(rtp->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) rtp connect SDP missing NULL terminator\n", rtp->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, rtp->sdp);
 
 	/* extract information about where the RTP is */
@@ -458,6 +466,12 @@ static void check_rtp_create(struct mncc_connection *conn, const char *buf, int 
 	leg->base.addr = rtp->addr;
 	leg->base.payload_type = rtp->payload_type;
 	leg->base.payload_msg_type = rtp->payload_msg_type;
+
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(rtp->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) rtp create SDP missing NULL terminator\n", rtp->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, rtp->sdp);
 
 	/* TODO.. now we can continue with the call */
@@ -572,6 +586,12 @@ static void check_setup(struct mncc_connection *conn, const char *buf, int rc)
 	memcpy(&leg->called, called, sizeof(leg->called));
 	memcpy(&leg->calling, &data->calling, sizeof(leg->calling));
 	memcpy(&leg->imsi, data->imsi, sizeof(leg->imsi));
+
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) setup ind SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	if (data->fields & MNCC_F_GCR) {
@@ -694,6 +714,11 @@ static void check_stp_cmpl_ind(struct mncc_connection *conn, const char *buf, in
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) SDP setup compl ind missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	LOGP(DMNCC, LOGL_INFO, "leg(%u) is now connected.\n", leg->callref);
@@ -732,6 +757,11 @@ static void check_cnf_ind(struct mncc_connection *conn, const char *buf, int rc)
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) cnf ind SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	/* Forward SDP received from the other side */
@@ -759,6 +789,11 @@ static void check_alrt_ind(struct mncc_connection *conn, const char *buf, int rc
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) alert ind SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	LOGP(DMNCC, LOGL_DEBUG,
@@ -839,6 +874,11 @@ static void check_stp_cnf(struct mncc_connection *conn, const char *buf, int rc)
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) setup cnf SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	LOGP(DMNCC, LOGL_DEBUG, "leg(%u) setup completed\n", leg->callref);
@@ -870,6 +910,11 @@ static void check_dtmf_start(struct mncc_connection *conn, const char *buf, int 
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) dtmf start SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	LOGP(DMNCC, LOGL_DEBUG, "leg(%u) DTMF key=%c\n", leg->callref, data->keypad);
@@ -894,6 +939,11 @@ static void check_dtmf_stop(struct mncc_connection *conn, const char *buf, int r
 	if (!leg)
 		return;
 
+	/* Make sure sdp buffer is null terminated: */
+	if (STR_ARRAY_MISSING_NULL_TERMINATOR(data->sdp)) {
+		LOGP(DMNCC, LOGL_ERROR, "leg(%u) dtmf stop SDP missing NULL terminator\n", data->callref);
+		return;
+	}
 	call_leg_rx_sdp(&leg->base, data->sdp);
 
 	LOGP(DMNCC, LOGL_DEBUG, "leg(%u) DTMF key=%c\n", leg->callref, data->keypad);
@@ -1032,53 +1082,6 @@ static void mncc_reconnect(void *data)
 	conn->state = MNCC_WAIT_VERSION;
 }
 
-static inline void log_mncc(const char *label, const uint8_t *buf, size_t buflen)
-{
-	uint32_t msg_type;
-	const struct gsm_mncc *gsm_mncc;
-	const struct gsm_mncc_rtp *gsm_mncc_rtp;
-	const char *sdp = NULL;
-
-	/* Any size errors will be logged elsewhere already, so just exit here if the buffer is too small. */
-	if (buflen < 4)
-		return;
-	memcpy(&msg_type, buf, 4);
-
-	switch (msg_type) {
-	case MNCC_SETUP_IND:
-	case MNCC_DISC_IND:
-	case MNCC_REL_IND:
-	case MNCC_REJ_IND:
-	case MNCC_REL_CNF:
-	case MNCC_SETUP_COMPL_IND:
-	case MNCC_SETUP_CNF:
-	case MNCC_CALL_CONF_IND:
-	case MNCC_ALERT_IND:
-	case MNCC_HOLD_IND:
-	case MNCC_RETRIEVE_IND:
-		if (buflen < sizeof(gsm_mncc))
-			return;
-		gsm_mncc = (void *)buf;
-		sdp = gsm_mncc->sdp;
-		break;
-	case MNCC_RTP_CREATE:
-	case MNCC_RTP_CONNECT:
-		if (buflen < sizeof(gsm_mncc_rtp))
-			return;
-		gsm_mncc_rtp = (void *)buf;
-		sdp = gsm_mncc_rtp->sdp;
-		break;
-
-	default:
-		break;
-	}
-	if (sdp)
-		LOGP(DMNCC, LOGL_DEBUG, "%sMNCC %s with SDP=%s\n", label, osmo_mncc_name(msg_type),
-		     osmo_quote_str(sdp, -1));
-	else
-		LOGP(DMNCC, LOGL_DEBUG, "%sMNCC %s\n", label, osmo_mncc_name(msg_type));
-}
-
 /* osmo-fd read call-back for MNCC socket: read MNCC message + dispatch it */
 static int mncc_data(struct osmo_fd *fd, unsigned int what)
 {
@@ -1093,15 +1096,16 @@ static int mncc_data(struct osmo_fd *fd, unsigned int what)
 			rc, strerror(errno));
 		goto bad_data;
 	}
-	if (rc <= 4) {
+	if (rc <= sizeof(uint32_t)) {
 		LOGP(DMNCC, LOGL_ERROR, "Data too short with: %d\n", rc);
 		goto bad_data;
 	}
 
-	log_mncc("rx ", (void *)buf, rc);
+	msg_type = *((uint32_t *)buf);
+
+	LOGP(DMNCC, LOGL_DEBUG, "Rx MNCC %s\n", osmo_mncc_name(msg_type));
 
 	/* Handle the received MNCC message */
-	memcpy(&msg_type, buf, 4);
 	switch (msg_type) {
 	case MNCC_SOCKET_HELLO:
 		check_hello(conn, buf, rc);
